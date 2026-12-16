@@ -28,7 +28,8 @@ jobs:
           go get -tool golang.org/x/mobile/cmd/gobind@latest || true
           go get golang.org/x/mobile/cmd/gomobile@latest || true
           go mod tidy
-          gomobile bind -target=android -androidapi 26 -o ../../android/app/libs/core.aar .
+          mkdir -p ../app/libs
+          gomobile bind -target=android -androidapi 26 -o ../app/libs/core.aar .
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
