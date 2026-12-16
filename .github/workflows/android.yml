@@ -13,10 +13,6 @@ jobs:
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" || true
-      - name: Install SDK platform
-        run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          yes | sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
