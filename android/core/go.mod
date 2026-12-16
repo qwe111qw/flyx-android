@@ -2,7 +2,10 @@ module flyxcore
 
 go 1.24
 
-require github.com/metacubex/mihomo v1.19.35
+require (
+	github.com/metacubex/mihomo v1.19.35
+	gopkg.in/yaml.v3 v3.0.1
+)
 
 require (
 	github.com/RyuaNerin/go-krypto v1.3.0 // indirect

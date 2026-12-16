@@ -1,22 +1,80 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FlyxAgg</title><style>
-body{font-family:system-ui,"Microsoft YaHei UI";background:radial-gradient(900px 400px at 20% -10%,#1e3a8a44,transparent),#0b1020;color:#e6edf7;margin:0;padding:18px}
-h2{margin:0 0 14px}
-.card{background:#ffffff0d;border:1px solid #ffffff16;border-radius:16px;padding:16px;margin-bottom:12px}
-input,button{width:100%;box-sizing:border-box;padding:13px;border-radius:12px;border:1px solid #ffffff22;background:#0f1730;color:#e6edf7;margin-top:10px;font-size:14px}
+body{font-family:system-ui,"Microsoft YaHei UI";background:radial-gradient(900px 400px at 20% -10%,#1e3a8a44,transparent),#0b1020;color:#e6edf7;margin:0;padding:16px}
+h2{margin:0 0 6px;font-size:20px}
+.card{background:#ffffff0d;border:1px solid #ffffff16;border-radius:16px;padding:14px;margin-bottom:12px}
+input,button,select{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #ffffff22;background:#0f1730;color:#e6edf7;margin-top:8px;font-size:14px}
 button{background:linear-gradient(135deg,#22d3ee,#6366f1);color:#04121f;font-weight:700;border:0}
 button.ghost{background:#ffffff12;color:#e6edf7;border:1px solid #ffffff22}
-.row{display:flex;gap:10px}.row button{margin-top:10px}
-.stat{font-size:13px;color:#8fa0bd;margin-top:8px}
-#st{font-size:12px;padding:4px 10px;border-radius:999px;background:#ffffff12}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.item{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border:1px solid #ffffff16;border-radius:12px;margin-top:8px;font-size:13px;background:#ffffff08}
+.item.on{border-color:#38bdf8aa;background:#38bdf81a}
+.tag{font-size:11px;color:#8fa0bd;background:#ffffff12;padding:2px 8px;border-radius:999px}
+.st{font-size:12px;color:#8fa0bd;margin-top:8px;word-break:break-all}
+#badge{font-size:12px;padding:3px 10px;border-radius:999px;background:#ffffff12;margin-left:8px}
 </style></head><body>
-<h2>FlyxAgg <span id="st">未连接</span></h2>
-<div class="card"><input id="url" placeholder="订阅地址（Clash YAML）"><button onclick="imp()">导入订阅</button><div class="stat" id="msg">请先导入订阅</div></div>
-<div class="card"><div class="row"><button onclick="conn()">连接</button><button class="ghost" onclick="disc()">断开</button></div><div class="stat" id="s2"></div></div>
+<h2>FlyxAgg <span id="badge">未连接</span></h2>
+
+<div class="card">
+  <div class="st">订阅地址（Clash YAML）</div>
+  <input id="url" placeholder="http://.../sub">
+  <div class="row"><button onclick="doImport()">导入订阅</button><button class="ghost" onclick="doSave()">保存订阅</button></div>
+  <div id="subs"></div>
+  <div class="st" id="msg"></div>
+</div>
+
+<div class="card">
+  <div class="st">选择节点</div>
+  <div id="nodes"></div>
+</div>
+
+<div class="card">
+  <div class="row"><button onclick="conn()">连接</button><button class="ghost" onclick="disc()">断开</button></div>
+  <div class="st" id="stat"></div>
+</div>
+
 <script>
-function $(i){return document.getElementById(i)}
-async function imp(){const m=$('msg');m.textContent='导入中…';const r=flyx.importSub($('url').value.trim());m.textContent=r==='OK'?'导入成功，点击连接':r;$('s2').textContent=r;}
-function conn(){$('s2').textContent='请求 VPN 权限…';const r=flyx.connect();$('s2').textContent=r;}
-function disc(){flyx.disconnect();$('s2').textContent='已断开';$('st').textContent='未连接';}
-setInterval(()=>{const c=flyx.status()==='1';$('st').textContent=c?'已连接':'未连接';},1000);
+const $=id=>document.getElementById(id);
+let selectedNode=flyx.node()||'';
+let nodesList=[];
+function renderSubs(){
+  let arr=[]; try{arr=JSON.parse(flyx.subs());}catch(e){}
+  const el=$('subs'); el.innerHTML='';
+  arr.forEach(s=>{const d=document.createElement('div'); d.className='item';
+    d.innerHTML='<span>'+s.name+'</span><span class="tag">删除</span>';
+    d.onclick=()=>{$('url').value=s.url; doImport();};
+    d.querySelector('.tag').onclick=(ev)=>{ev.stopPropagation(); flyx.delSub(s.url); renderSubs();};
+    el.appendChild(d);});
+}
+function renderNodes(){
+  const el=$('nodes'); el.innerHTML='';
+  nodesList.forEach(n=>{const d=document.createElement('div'); d.className='item'+(n.name===selectedNode?' on':'');
+    d.innerHTML='<span>'+n.name+'</span><span class="tag">'+n.type+'</span>';
+    d.onclick=()=>{selectedNode=n.name; flyx.setNode(n.name); renderNodes();};
+    el.appendChild(d);});
+}
+function doImport(){
+  const u=$('url').value.trim(); if(!u){$('msg').textContent='请输入订阅地址';return;}
+  $('msg').textContent='导入中…';
+  const r=flyx.importSub(u);
+  if(r.indexOf('ERR:')===0){$('msg').textContent=r.substring(4);return;}
+  nodesList=JSON.parse(r);
+  $('msg').textContent='导入成功，解析到 '+nodesList.length+' 个节点';
+  if(!nodesList.some(n=>n.name===selectedNode)) selectedNode='';
+  renderNodes();
+}
+function doSave(){
+  const u=$('url').value.trim(); if(!u){$('msg').textContent='请输入订阅地址';return;}
+  const name=u.replace(/^https?:\/\//,'').substring(0,40);
+  flyx.saveSub(name,u); $('msg').textContent='订阅已保存'; renderSubs();
+}
+function conn(){
+  if(!selectedNode){$('msg').textContent='请先选择节点';return;}
+  const r=flyx.connect();
+  $('stat').textContent = r==='CONSENT' ? '请在系统弹窗中允许 VPN' : (r==='OK'?'正在连接…':r.replace(/^ERR:/,''));
+}
+function disc(){ flyx.disconnect(); $('stat').textContent='已断开'; $('badge').textContent='未连接'; }
+setInterval(()=>{const c=flyx.status()==='1';$('badge').textContent=c?'已连接':'未连接';},1000);
+renderSubs();
+const initCfg=flyx.nodes(); try{nodesList=JSON.parse(initCfg)||[];renderNodes();}catch(e){}
 </script></body></html>

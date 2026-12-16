@@ -12,6 +12,9 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import core.Core;
 
 public class MainActivity extends Activity {
     private WebView web;
@@ -30,11 +33,9 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
-        @JavascriptInterface
-        public String importSub(String url) {
-            HttpURLConnection conn = null;
+        private String httpGet(String url) throws Exception {
+            HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
             try {
-                conn = (HttpURLConnection) new URL(url).openConnection();
                 conn.setRequestProperty("User-Agent", "clash-verge/v1.6.0");
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(30000);
@@ -43,38 +44,89 @@ public class MainActivity extends Activity {
                 String line;
                 while ((line = br.readLine()) != null) sb.append(line).append('\n');
                 br.close();
-                String cfg = sb.toString();
-                if (!cfg.contains("proxies:")) return "订阅不是 Clash 配置";
-                prefs.edit().putString("config", cfg).putString("url", url).apply();
-                return "OK";
-            } catch (Exception e) {
-                return "导入失败: " + e.getMessage();
-            } finally { if (conn != null) conn.disconnect(); }
+                return sb.toString();
+            } finally { conn.disconnect(); }
         }
 
         @JavascriptInterface
-        public String hasConfig() { return prefs.getString("config", "").isEmpty() ? "0" : "1"; }
+        public String importSub(String url) {
+            try {
+                String cfg = httpGet(url.trim());
+                if (!cfg.contains("proxies:")) return "ERR:订阅不是 Clash 配置";
+                prefs.edit().putString("config", cfg).putString("url", url.trim()).apply();
+                return Core.parseNodes(cfg);
+            } catch (Exception e) {
+                return "ERR:导入失败: " + e.getMessage();
+            }
+        }
+
+        @JavascriptInterface
+        public String nodes() {
+            return Core.parseNodes(prefs.getString("config", ""));
+        }
+
+        @JavascriptInterface
+        public String subs() { return prefs.getString("subs", "[]"); }
+
+        @JavascriptInterface
+        public String saveSub(String name, String url) {
+            try {
+                JSONArray arr = new JSONArray(prefs.getString("subs", "[]"));
+                for (int i = 0; i < arr.length(); i++) {
+                    if (arr.getJSONObject(i).getString("url").equals(url)) {
+                        arr.getJSONObject(i).put("name", name);
+                        prefs.edit().putString("subs", arr.toString()).apply();
+                        return arr.toString();
+                    }
+                }
+                JSONObject o = new JSONObject();
+                o.put("name", name);
+                o.put("url", url);
+                arr.put(o);
+                prefs.edit().putString("subs", arr.toString()).apply();
+                return arr.toString();
+            } catch (Exception e) { return "ERR:保存失败"; }
+        }
+
+        @JavascriptInterface
+        public String delSub(String url) {
+            try {
+                JSONArray arr = new JSONArray(prefs.getString("subs", "[]"));
+                JSONArray out = new JSONArray();
+                for (int i = 0; i < arr.length(); i++) {
+                    if (!arr.getJSONObject(i).getString("url").equals(url)) out.put(arr.getJSONObject(i));
+                }
+                prefs.edit().putString("subs", out.toString()).apply();
+                return out.toString();
+            } catch (Exception e) { return "[]"; }
+        }
+
+        @JavascriptInterface
+        public String setNode(String name) { prefs.edit().putString("node", name).apply(); return name; }
+
+        @JavascriptInterface
+        public String node() { return prefs.getString("node", ""); }
 
         @JavascriptInterface
         public String connect() {
-            String cfg = prefs.getString("config", "");
-            if (cfg.isEmpty()) return "请先导入订阅";
+            if (prefs.getString("config", "").isEmpty()) return "ERR:请先导入订阅";
+            String node = prefs.getString("node", "");
+            if (node.isEmpty()) return "ERR:请先选择节点";
             Intent i = VpnService.prepare(MainActivity.this);
-            if (i != null) { startActivityForResult(i, 1); return "WAIT_CONSENT"; }
+            if (i != null) { startActivityForResult(i, 1); return "CONSENT"; }
             startVpn();
             return "OK";
         }
 
         @JavascriptInterface
         public String disconnect() {
+            FlyxVpnService.stopNow();
             stopService(new Intent(MainActivity.this, FlyxVpnService.class));
             return "OK";
         }
 
         @JavascriptInterface
-        public String status() {
-            return FlyxVpnService.connected ? "1" : "0";
-        }
+        public String status() { return FlyxVpnService.connected ? "1" : "0"; }
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -85,6 +137,7 @@ public class MainActivity extends Activity {
     private void startVpn() {
         Intent svc = new Intent(this, FlyxVpnService.class);
         svc.putExtra("config", prefs.getString("config", ""));
+        svc.putExtra("node", prefs.getString("node", ""));
         startService(svc);
     }
 }

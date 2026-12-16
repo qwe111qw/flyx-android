@@ -3,17 +3,37 @@ package com.flyx.agg;
 import android.content.Intent;
 import android.net.VpnService;
 import android.os.ParcelFileDescriptor;
-import java.util.Map;
 import core.Core;
 
-/** VPN 服务：建立 TUN 并把 fd 交给 mihomo 内核。 */
 public class FlyxVpnService extends VpnService {
     public static volatile boolean connected = false;
+    private static FlyxVpnService instance;
     private ParcelFileDescriptor tun;
+    private boolean coreStarted = false;
+
+    @Override public void onCreate() { super.onCreate(); instance = this; }
+
+    public static void stopNow() {
+        FlyxVpnService svc = instance;
+        if (svc != null) svc.shutdown();
+    }
+
+    private void shutdown() {
+        connected = false;
+        if (coreStarted) {
+            coreStarted = false;
+            try { Core.stop(); } catch (Exception ignored) {}
+        }
+        try { if (tun != null) tun.close(); } catch (Exception ignored) {}
+        tun = null;
+        stopSelf();
+    }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
+        if (connected) shutdown();
         String config = intent != null ? intent.getStringExtra("config") : null;
-        if (config == null || config.isEmpty()) return START_NOT_STICKY;
+        String node = intent != null ? intent.getStringExtra("node") : "";
+        if (config == null || config.isEmpty() || node == null || node.isEmpty()) return START_NOT_STICKY;
         try {
             Builder b = new Builder()
                 .setSession("FlyxAgg")
@@ -24,11 +44,12 @@ public class FlyxVpnService extends VpnService {
             try { b.addDisallowedApplication(getPackageName()); } catch (Exception e) {}
             tun = b.establish();
             if (tun == null) return START_NOT_STICKY;
-            int fd = tun.getFd();
-            Core.start(config, fd, getFilesDir().getAbsolutePath() + "/mihomo");
+            Core.start(config, node, tun.detachFd(), getFilesDir().getAbsolutePath() + "/mihomo");
+            coreStarted = true;
             connected = true;
         } catch (Exception e) {
             connected = false;
+            try { Core.stop(); } catch (Exception ignored) {}
             try { if (tun != null) tun.close(); } catch (Exception ignored) {}
             stopSelf();
         }
@@ -37,8 +58,9 @@ public class FlyxVpnService extends VpnService {
 
     @Override public void onDestroy() {
         connected = false;
-        try { Core.stop(); } catch (Exception ignored) {}
+        if (coreStarted) { coreStarted = false; try { Core.stop(); } catch (Exception ignored) {} }
         try { if (tun != null) tun.close(); } catch (Exception ignored) {}
+        if (instance == this) instance = null;
         super.onDestroy();
     }
 }
