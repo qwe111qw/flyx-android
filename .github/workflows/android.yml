@@ -9,7 +9,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
+      - name: Check Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" || true
       - name: Install SDK platform
         run: |
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
