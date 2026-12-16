@@ -4,7 +4,7 @@ import android.content.Intent;
 import android.net.VpnService;
 import android.os.ParcelFileDescriptor;
 import java.util.Map;
-import mobile.Mobile;
+import core.Core;
 
 /** VPN 服务：建立 TUN 并把 fd 交给 mihomo 内核。 */
 public class FlyxVpnService extends VpnService {
@@ -25,7 +25,7 @@ public class FlyxVpnService extends VpnService {
             tun = b.establish();
             if (tun == null) return START_NOT_STICKY;
             int fd = tun.getFd();
-            Mobile.start(config, fd, getFilesDir().getAbsolutePath() + "/mihomo");
+            Core.start(config, fd, getFilesDir().getAbsolutePath() + "/mihomo");
             connected = true;
         } catch (Exception e) {
             connected = false;
@@ -37,7 +37,7 @@ public class FlyxVpnService extends VpnService {
 
     @Override public void onDestroy() {
         connected = false;
-        try { Mobile.stop(); } catch (Exception ignored) {}
+        try { Core.stop(); } catch (Exception ignored) {}
         try { if (tun != null) tun.close(); } catch (Exception ignored) {}
         super.onDestroy();
     }
