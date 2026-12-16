@@ -114,6 +114,7 @@ func transform(yaml string, node string, fd int) string {
 	if fd >= 0 {
 		fmt.Fprintf(&b, "tun:\n  enable: true\n  stack: gvisor\n  auto-route: false\n  auto-detect-interface: false\n  file-descriptor: %d\n  dns-hijack:\n    - any:53\n", fd)
 	}
+	b.WriteString("dns:\n  enable: true\n  ipv6: false\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  default-nameserver:\n    - 223.5.5.5\n    - 119.29.29.29\n  nameserver:\n    - 223.5.5.5\n    - 119.29.29.29\n")
 	b.WriteString(strings.Join(out, "\n"))
 	return b.String()
 }
