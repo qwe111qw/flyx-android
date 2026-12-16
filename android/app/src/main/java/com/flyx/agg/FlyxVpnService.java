@@ -7,6 +7,7 @@ import core.Core;
 
 public class FlyxVpnService extends VpnService {
     public static volatile boolean connected = false;
+    public static volatile String lastError = "";
     private static FlyxVpnService instance;
     private ParcelFileDescriptor tun;
     private boolean coreStarted = false;
@@ -30,6 +31,7 @@ public class FlyxVpnService extends VpnService {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
+        lastError = "";
         if (connected) shutdown();
         String config = intent != null ? intent.getStringExtra("config") : null;
         String node = intent != null ? intent.getStringExtra("node") : "";
@@ -47,10 +49,12 @@ public class FlyxVpnService extends VpnService {
             Core.start(config, node, tun.detachFd(), getFilesDir().getAbsolutePath() + "/mihomo");
             coreStarted = true;
             connected = true;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             connected = false;
-            try { Core.stop(); } catch (Exception ignored) {}
-            try { if (tun != null) tun.close(); } catch (Exception ignored) {}
+            lastError = e.toString();
+            android.util.Log.e("FlyxAgg", "vpn start failed", e);
+            try { Core.stop(); } catch (Throwable ignored) {}
+            try { if (tun != null) tun.close(); } catch (Throwable ignored) {}
             stopSelf();
         }
         return START_STICKY;

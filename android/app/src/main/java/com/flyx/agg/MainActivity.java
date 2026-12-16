@@ -126,7 +126,12 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String status() { return FlyxVpnService.connected ? "1" : "0"; }
+        public String status() {
+            if (FlyxVpnService.connected) return "1";
+            String e = FlyxVpnService.lastError;
+            if (e != null && !e.isEmpty()) return "E:" + e;
+            return "0";
+        }
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
