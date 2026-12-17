@@ -44,6 +44,13 @@ public class FlyxVpnService extends VpnService {
         }
         try { if (tun != null) tun.close(); } catch (Exception ignored) {}
         tun = null;
+        log("vpn shutdown");
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "vpn.log");
+            java.io.FileOutputStream out = new java.io.FileOutputStream(f, true);
+            out.write((System.currentTimeMillis() % 100000 + " vpn shutdown\n").getBytes("UTF-8"));
+            out.close();
+        } catch (Exception ignored) {}
         stopSelf();
     }
 
@@ -70,7 +77,7 @@ public class FlyxVpnService extends VpnService {
                     log("establish done, tun=" + (tun != null));
                     logFile(FlyxVpnService.this, "establish done, tun=" + (tun != null));
                     if (tun == null) { lastError = "VpnService.establish() 返回 null（VPN 权限被拒绝？）"; return; }
-                    int fd = tun.detachFd();
+                    int fd = tun.getFd();
                     log("calling Core.start with fd=" + fd + " configLen=" + config.length());
                     logFile(FlyxVpnService.this, "calling Core.start fd=" + fd + " len=" + config.length());
                     Core.start(config, node, fd, getFilesDir().getAbsolutePath() + "/mihomo");
