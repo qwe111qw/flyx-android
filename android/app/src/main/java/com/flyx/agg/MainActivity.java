@@ -20,6 +20,8 @@ import java.net.URLEncoder;
 import java.net.URL;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.util.HashMap;
+import java.util.Map;
 import core.Core;
 
 public class MainActivity extends Activity {
@@ -39,6 +41,105 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
+        final Map<String, String> testResults = new HashMap<>();
+
+        @JavascriptInterface
+        public void beginTest(final String name, final String host, final int port, final String type) {
+            testResults.put(name, "running");
+            new Thread(() -> {
+                String r = delay(name);
+                if (r.equals("-1") || r.equals("0")) {
+                    String t = type == null ? "" : type.toLowerCase();
+                    if (t.contains("hysteria") || t.contains("tuic")) r = udpPing(host, port);
+                    else r = ping(host, port);
+                }
+                synchronized (testResults) { testResults.put(name, r); }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public String testResult(String name) {
+            synchronized (testResults) {
+                String r = testResults.get(name);
+                return r == null ? "" : r;
+            }
+        }
+
+        @JavascriptInterface
+        public String countryOf(String ip) {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL("https://ipinfo.io/" + ip + "/country").openConnection();
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(5000);
+                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                String line = br.readLine();
+                br.close();
+                return line == null ? "" : line.trim().toUpperCase();
+            } catch (Exception e) {
+                return "";
+            } finally { if (conn != null) conn.disconnect(); }
+        }
+
+        @JavascriptInterface
+        public String panelLogin(String base, String user, String pass) {
+            HttpURLConnection conn = null;
+            try {
+                String b = base.trim().replaceAll("/+$", "");
+                if (!b.startsWith("http")) b = "http://" + b;
+                conn = (HttpURLConnection) new URL(b + "/api/v1/user/login").openConnection();
+                conn.setRequestMethod("POST");
+                conn.setDoOutput(true);
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(10000);
+                conn.setRequestProperty("Content-Type", "application/json");
+                JSONObject req = new JSONObject();
+                req.put("username", user);
+                req.put("password", pass);
+                java.io.OutputStream os = conn.getOutputStream();
+                os.write(req.toString().getBytes("UTF-8"));
+                os.close();
+                if (conn.getResponseCode() != 200) return "ERR:登录失败 HTTP " + conn.getResponseCode();
+                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder(); String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                JSONObject env = new JSONObject(sb.toString());
+                String token = env.getJSONObject("data").optString("token", "");
+                if (token.isEmpty()) return "ERR:" + env.optString("msg", "登录失败");
+
+                HttpURLConnection c2 = (HttpURLConnection) new URL(b + "/api/v1/user/aggregate").openConnection();
+                c2.setRequestMethod("POST");
+                c2.setDoOutput(true);
+                c2.setConnectTimeout(8000);
+                c2.setReadTimeout(10000);
+                c2.setRequestProperty("Content-Type", "application/json");
+                c2.setRequestProperty("Authorization", token);
+                c2.getOutputStream().write("{}".getBytes("UTF-8"));
+                if (c2.getResponseCode() != 200) return "ERR:获取订阅失败 HTTP " + c2.getResponseCode();
+                BufferedReader br2 = new BufferedReader(new InputStreamReader(c2.getInputStream(), "UTF-8"));
+                StringBuilder sb2 = new StringBuilder();
+                while ((line = br2.readLine()) != null) sb2.append(line);
+                br2.close();
+                JSONObject env2 = new JSONObject(sb2.toString());
+                JSONObject data2 = env2.getJSONObject("data");
+                JSONArray subsIn = data2.optJSONArray("subscriptions");
+                JSONArray out = new JSONArray();
+                if (subsIn != null) {
+                    for (int i = 0; i < subsIn.length(); i++) {
+                        JSONObject s = subsIn.getJSONObject(i);
+                        JSONObject o = new JSONObject();
+                        o.put("name", s.optString("name", "订阅" + (i+1)));
+                        o.put("url", b + s.optString("path", ""));
+                        out.put(o);
+                    }
+                }
+                return out.toString();
+            } catch (Exception e) {
+                return "ERR:" + e.getMessage();
+            } finally { if (conn != null) conn.disconnect(); }
+        }
+
         private String httpGet(String url) throws Exception {
             HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
             try {

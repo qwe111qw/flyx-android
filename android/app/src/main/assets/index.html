@@ -97,12 +97,33 @@ button:active{transform:scale(.97)}
   </div>
 </div>
 
-<div class="card">
-  <div class="k"><span class="flex">节点选择（点击切换）</span>
-    <button class="btn sm" onclick="loadNodes()" style="margin-right:6px">刷新</button>
-    <button class="btn sm primary" onclick="testAll()">测速全部</button>
+<div class="card" id="nodeCard">
+  <div class="head" onclick="toggleCard('nodeCard')">
+    <div class="k" style="margin:0"><span class="flex">节点选择（点击切换）</span></div>
+    <span class="arrow">▼</span>
   </div>
-  <div id="nodes"></div>
+  <div class="bodywrap">
+    <div class="row" style="margin-top:10px;justify-content:flex-end">
+      <button class="btn sm" onclick="loadNodes()">刷新</button>
+      <button class="btn sm primary" onclick="testAll()">测速全部</button>
+    </div>
+    <div id="nodes"></div>
+  </div>
+</div>
+
+<div class="card closed" id="loginCard">
+  <div class="head" onclick="toggleCard('loginCard')">
+    <div class="k" style="margin:0"><span class="flex">账号登录（面板获取订阅）</span></div>
+    <span class="arrow">▼</span>
+  </div>
+  <div class="bodywrap">
+    <input id="pbase" placeholder="面板地址 http://x.x.x.x:8090">
+    <input id="puser" placeholder="用户名">
+    <input id="ppass" placeholder="密码" type="password">
+    <div class="row" style="margin-top:10px"><button class="btn sm primary grow" onclick="panelLogin()">登录</button></div>
+    <div class="sub" id="ploginstat"></div>
+    <div id="psubs"></div>
+  </div>
 </div>
 
 </div>
@@ -129,6 +150,7 @@ function renderSubs(){
     el.appendChild(d);
   });
 }
+function flagOf(cc){ if(!cc||cc.length!==2) return ''; try{return String.fromCodePoint(...[...cc.toUpperCase()].map(c=>0x1F1E6+c.charCodeAt(0)-65));}catch(e){return '';} }
 function renderNodes(){
   const el=$('nodes'); el.innerHTML='';
   if(!nodesList.length){el.innerHTML='<div class="sub">暂无节点，请先导入订阅</div>';return;}
@@ -140,18 +162,43 @@ function renderNodes(){
     left.appendChild(nm); left.appendChild(tp);
     const right=document.createElement('span'); right.style.cssText='display:flex;gap:6px;align-items:center;flex-shrink:0';
     const ms=delays[n.name];
-    const lat=document.createElement('span'); lat.className='tag '+(ms==null?'':(ms>=0?(ms<300?'good':(ms<800?'warn':'bad')):'bad')); lat.textContent=ms==null?'—':(ms>=0?ms+' ms':'超时');
+    const lat=document.createElement('span'); lat.className='tag '+(ms==null||ms==='running'?'':(parseInt(ms)>=0?(parseInt(ms)<300?'good':(parseInt(ms)<800?'warn':'bad')):'bad'));
+    lat.textContent = ms==null ? '—' : (ms==='running'?'…':(parseInt(ms)>=0?ms+' ms':'超时'));
     const btn=document.createElement('button'); btn.className='btn sm'; btn.textContent='测速';
-    btn.onclick=(ev)=>{ev.stopPropagation(); lat.textContent='…'; const r=parseInt(flyx.testNode(n.name,n.server,n.port,n.type||'')); delays[n.name]=r; renderNodes();};
+    btn.onclick=(ev)=>{ev.stopPropagation(); delays[n.name]='running'; renderNodes(); flyx.beginTest(n.name,n.server,n.port,n.type||''); };
     right.appendChild(lat); right.appendChild(btn);
     d.appendChild(left); d.appendChild(right);
     d.onclick=()=>{selectedNode=n.name; flyx.setNode(n.name); renderNodes();};
     el.appendChild(d);
   });
 }
+function pollTests(){
+  let changed=false;
+  nodesList.forEach(n=>{
+    if(delays[n.name]==='running'){
+      const r=flyx.testResult(n.name);
+      if(r && r!=='running'){ delays[n.name]=r; changed=true; }
+    }
+  });
+  if(changed) renderNodes();
+}
 function testAll(){
-  nodesList.forEach(n=>{ const r=parseInt(flyx.testNode(n.name,n.server,n.port,n.type||'')); delays[n.name]=r; });
+  nodesList.forEach(n=>{ delays[n.name]='running'; flyx.beginTest(n.name,n.server,n.port,n.type||''); });
   renderNodes();
+}
+function panelLogin(){
+  $('ploginstat').textContent='登录中…';
+  const r=flyx.panelLogin($('pbase').value.trim(), $('puser').value.trim(), $('ppass').value);
+  if(r.indexOf('ERR:')===0){$('ploginstat').textContent=r.substring(4);return;}
+  let subs=[]; try{subs=JSON.parse(r);}catch(e){}
+  $('ploginstat').textContent='登录成功 · 获取到 '+subs.length+' 个订阅，点击导入';
+  const el=$('psubs'); el.innerHTML='';
+  subs.forEach(sub=>{
+    const d=document.createElement('div'); d.className='item';
+    d.innerHTML='<span class="name">'+sub.name+'</span><span class="tag good">导入</span>';
+    d.onclick=()=>{ $('url').value=sub.url; flyx.saveSub(sub.name,sub.url); renderSubs(); doImport(); };
+    el.appendChild(d);
+  });
 }
 function doImport(){
   const u=$('url').value.trim(); if(!u){$('msg').textContent='请输入订阅地址';return;}
@@ -187,10 +234,17 @@ function disc(){ flyx.disconnect(); $('stat').textContent='已断开'; $('badge'
 function getIP(){
   $('ip').textContent='检测中…';
   const r=flyx.exitIp();
-  $('ip').textContent=r.indexOf('ERR:')===0?'检测失败':r;
+  if(r.indexOf('ERR:')===0){$('ip').textContent='检测失败';return;}
+  new Thread(async()=>{}); 
+  (async()=>{
+    let cc='';
+    try{ cc=await new Promise(res=>setTimeout(()=>res(flyx.countryOf(r)), 50)); }catch(e){}
+    $('ip').textContent=(cc?flagOf(cc)+' '+cc+'  ':'')+r;
+  })();
 }
 function loadNodes(){ try{nodesList=JSON.parse(flyx.nodes())||[];}catch(e){nodesList=[];} renderNodes(); }
 let connPendingSince=0;
+setInterval(pollTests,500);
 setInterval(()=>{
   const st=flyx.status(); const b=$('badge'); const sw=$('sw');
   if(st==='1'){b.textContent='已连接';b.className='pill ok'; sw.classList.add('on'); connPendingSince=0;
