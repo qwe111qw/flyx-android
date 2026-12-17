@@ -122,12 +122,13 @@ function loadNodes(){
 }
 let connPendingSince=0;
 setInterval(()=>{
+  try{$('vlog').textContent=flyx.log();}catch(e){}
   const st=flyx.status(); const b=$('badge');
   if(st==='1'){b.textContent='已连接';b.className='pill ok';connPendingSince=0;
     if($('ip').textContent==='-') getIP();
   }else if(st.indexOf('E:')===0){b.textContent='连接失败';b.className='pill';$('stat').textContent=st.substring(2);connPendingSince=0;}
   else{b.textContent='未连接';b.className='pill';
-    try{$('vlog').textContent=flyx.log();}catch(e){}
+
     if(connPendingSince&&Date.now()-connPendingSince>60000){$('stat').textContent='连接超时：内核未启动或 TUN 初始化失败';connPendingSince=0;}}
 },1000);
 renderSubs(); loadNodes();

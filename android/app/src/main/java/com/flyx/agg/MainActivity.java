@@ -112,6 +112,11 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String connect() {
+            try {
+                java.io.File f = new java.io.File(getFilesDir(), "vpn.log");
+                f.delete();
+                FlyxVpnService.logBuf.setLength(0);
+            } catch (Exception ignored) {}
             if (prefs.getString("config", "").isEmpty()) return "ERR:请先导入订阅";
             String node = prefs.getString("node", "");
             if (node.isEmpty()) return "ERR:请先选择节点";
@@ -158,7 +163,19 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String log() { return FlyxVpnService.logBuf.toString(); }
+        public String log() {
+            try {
+                java.io.File f = new java.io.File(getFilesDir(), "vpn.log");
+                if (!f.exists()) return FlyxVpnService.logBuf.toString();
+                java.io.FileInputStream in = new java.io.FileInputStream(f);
+                byte[] b = new byte[(int) Math.min(f.length(), 4000)];
+                int n = in.read(b);
+                in.close();
+                return new String(b, 0, Math.max(n, 0), "UTF-8");
+            } catch (Exception e) {
+                return FlyxVpnService.logBuf.toString();
+            }
+        }
 
         @JavascriptInterface
         public String status() {
