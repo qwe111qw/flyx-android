@@ -235,7 +235,6 @@ function getIP(){
   $('ip').textContent='检测中…';
   const r=flyx.exitIp();
   if(r.indexOf('ERR:')===0){$('ip').textContent='检测失败';return;}
-  new Thread(async()=>{}); 
   (async()=>{
     let cc='';
     try{ cc=await new Promise(res=>setTimeout(()=>res(flyx.countryOf(r)), 50)); }catch(e){}
