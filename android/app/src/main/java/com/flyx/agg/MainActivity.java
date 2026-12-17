@@ -14,6 +14,9 @@ import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.Socket;
+import java.net.DatagramSocket;
+import java.net.DatagramPacket;
+import java.net.URLEncoder;
 import java.net.URL;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -160,6 +163,52 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "-1";
             }
+        }
+
+        @JavascriptInterface
+        public String udpPing(String host, int port) {
+            try (DatagramSocket s = new DatagramSocket()) {
+                s.setSoTimeout(1500);
+                byte[] out = new byte[]{0, 0, 0, 1};
+                s.send(new DatagramPacket(out, out.length, new InetSocketAddress(host, port)));
+                byte[] buf = new byte[64];
+                long t = System.currentTimeMillis();
+                s.receive(new DatagramPacket(buf, buf.length));
+                return "" + (System.currentTimeMillis() - t);
+            } catch (Exception e) {
+                return "-1";
+            }
+        }
+
+        // real node delay via mihomo Clash API (works for all protocols incl. UDP/QUIC)
+        @JavascriptInterface
+        public String delay(String name) {
+            HttpURLConnection conn = null;
+            try {
+                String enc = URLEncoder.encode(name, "UTF-8").replace("+", "%20");
+                conn = (HttpURLConnection) new URL("http://127.0.0.1:9090/proxies/" + enc + "/delay?timeout=5000&url=http://www.gstatic.com/generate_204").openConnection();
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(6000);
+                if (conn.getResponseCode() != 200) return "-1";
+                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                org.json.JSONObject o = new org.json.JSONObject(sb.toString());
+                return "" + o.optInt("delay", -1);
+            } catch (Exception e) {
+                return "-1";
+            } finally { if (conn != null) conn.disconnect(); }
+        }
+
+        @JavascriptInterface
+        public String testNode(String name, String host, int port, String type) {
+            String d = delay(name);
+            if (!d.equals("-1") && !d.equals("0")) return d;
+            String t = (type == null ? "" : type.toLowerCase());
+            if (t.contains("hysteria") || t.contains("tuic")) return udpPing(host, port);
+            return ping(host, port);
         }
 
         @JavascriptInterface

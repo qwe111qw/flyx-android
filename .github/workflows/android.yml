@@ -26,20 +26,17 @@ jobs:
           keytool -genkeypair -keystore android/app/flyx.keystore -alias flyx \
             -storepass flyxagg123 -keypass flyxagg123 -dname "CN=FlyxAgg" -keyalg RSA -validity 10000 -noprompt
           mkdir -p out
-          for pair in "arm64-v8a:android/arm64" "armeabi-v7a:android/arm" "x86_64:android/amd64"; do
-            abi="${pair%%:*}"; target="${pair##*:}"
-            echo "=== building $abi ($target)"
-            cd android/core
-            go get -tool golang.org/x/mobile/cmd/gobind@latest || true
-            go get golang.org/x/mobile/cmd/gomobile@latest || true
-            go mod tidy
-            mkdir -p ../app/libs
-            gomobile bind -target="$target" -androidapi 26 -tags "cmfa" -ldflags "-s -w" -o ../app/libs/core.aar .
-            cd ..
-            gradle assembleRelease --no-daemon -PtargetAbi="$abi"
-            cp app/build/outputs/apk/release/app-release.apk "../out/FlyxAgg-$abi.apk"
-            cd ..
-          done
+          abi="arm64-v8a"; target="android/arm64"
+          cd android/core
+          go get -tool golang.org/x/mobile/cmd/gobind@latest || true
+          go get golang.org/x/mobile/cmd/gomobile@latest || true
+          go mod tidy
+          mkdir -p ../app/libs
+          gomobile bind -target="$target" -androidapi 26 -tags "cmfa" -ldflags "-s -w" -o ../app/libs/core.aar .
+          cd ..
+          gradle assembleRelease --no-daemon -PtargetAbi="$abi"
+          cp app/build/outputs/apk/release/app-release.apk "../out/FlyxAgg-arm64-v8a.apk"
+          cd ..
           ls -l out
       - uses: actions/upload-artifact@v4
         with:
