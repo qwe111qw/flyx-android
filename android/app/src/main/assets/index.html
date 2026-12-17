@@ -80,7 +80,7 @@ setInterval(()=>{
   const st=flyx.status();
   if(st==='1'){$('badge').textContent='已连接';connPendingSince=0;}
   else if(st.startsWith('E:')){$('badge').textContent='连接失败';$('stat').textContent=st.substring(2);connPendingSince=0;}
-  else{$('badge').textContent='未连接'; if(connPendingSince && Date.now()-connPendingSince>4000){$('stat').textContent='连接超时：内核未启动或 TUN 初始化失败';connPendingSince=0;}}
+  else{$('badge').textContent='未连接'; if(connPendingSince && Date.now()-connPendingSince>60000){$('stat').textContent='连接超时：内核未启动或 TUN 初始化失败';connPendingSince=0;}}
 },1000);
 renderSubs();
 const initCfg=flyx.nodes(); try{nodesList=JSON.parse(initCfg)||[];renderNodes();}catch(e){}
