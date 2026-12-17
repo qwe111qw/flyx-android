@@ -9,6 +9,7 @@ android {
         targetSdk 34
         versionCode 2
         versionName "1.2"
+        ndk { abiFilters (project.findProperty('targetAbi') ?: 'arm64-v8a') }
     }
     signingConfigs {
         release {
