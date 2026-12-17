@@ -8,6 +8,14 @@ import core.Core;
 public class FlyxVpnService extends VpnService {
     public static volatile boolean connected = false;
     public static volatile String lastError = "";
+    public static final StringBuffer logBuf = new StringBuffer();
+    public static void log(String line) {
+        synchronized (logBuf) {
+            logBuf.append(System.currentTimeMillis() % 100000).append(" ").append(line).append("\n");
+            if (logBuf.length() > 4000) logBuf.delete(0, logBuf.length() - 4000);
+        }
+        android.util.Log.i("FlyxAgg", line);
+    }
     private static FlyxVpnService instance;
     private ParcelFileDescriptor tun;
     private boolean coreStarted = false;
@@ -40,6 +48,7 @@ public class FlyxVpnService extends VpnService {
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
+                    log("starting vpn, node=" + node);
                     Builder b = new Builder()
                         .setSession("FlyxAgg")
                         .addAddress("10.0.0.2", 32)
@@ -48,13 +57,18 @@ public class FlyxVpnService extends VpnService {
                         .setMtu(9000);
                     try { b.addDisallowedApplication(getPackageName()); } catch (Exception e) {}
                     tun = b.establish();
+                    log("establish done, tun=" + (tun != null));
                     if (tun == null) { lastError = "VpnService.establish() 返回 null（VPN 权限被拒绝？）"; return; }
-                    Core.start(config, node, tun.detachFd(), getFilesDir().getAbsolutePath() + "/mihomo");
+                    int fd = tun.detachFd();
+                    log("calling Core.start with fd=" + fd + " configLen=" + config.length());
+                    Core.start(config, node, fd, getFilesDir().getAbsolutePath() + "/mihomo");
+                    log("Core.start returned");
                     coreStarted = true;
                     connected = true;
                 } catch (Throwable e) {
                     connected = false;
                     lastError = e.toString();
+                    log("Core.start failed: " + e);
                     android.util.Log.e("FlyxAgg", "vpn start failed", e);
                     try { Core.stop(); } catch (Throwable ignored) {}
                     try { if (tun != null) tun.close(); } catch (Throwable ignored) {}

@@ -107,7 +107,7 @@ func transform(yaml string, node string, fd int) string {
 		out = append(out, line)
 	}
 	var b strings.Builder
-	b.WriteString("mixed-port: 7899\nallow-lan: false\nbind-address: 127.0.0.1\nmode: rule\nlog-level: info\nipv6: false\nexternal-controller: 127.0.0.1:9090\n")
+	b.WriteString("mixed-port: 7899\nallow-lan: false\nbind-address: 127.0.0.1\nmode: rule\nlog-level: info\nipv6: false\nexternal-controller: 127.0.0.1:9090\ngeo-auto-update: false\n")
 	if strings.TrimSpace(node) != "" {
 		// 整条规则作为一个 YAML 双引号字符串，避免节点名里的空格/中文/标点被切分
 		b.WriteString("rules:\n  - " + strconv.Quote("MATCH,"+strings.TrimSpace(node)) + "\n")

@@ -52,6 +52,7 @@ button.ghost{background:#ffffff10;color:var(--txt);border:1px solid #ffffff22}
 
 <div class="card">
   <div class="row"><button onclick="conn()">连接</button><button class="ghost" onclick="disc()">断开</button></div>
+  <div class="st" style="font-family:monospace;white-space:pre-wrap;max-height:140px;overflow:auto" id="vlog"></div>
 </div>
 
 <script>
@@ -126,6 +127,7 @@ setInterval(()=>{
     if($('ip').textContent==='-') getIP();
   }else if(st.indexOf('E:')===0){b.textContent='连接失败';b.className='pill';$('stat').textContent=st.substring(2);connPendingSince=0;}
   else{b.textContent='未连接';b.className='pill';
+    try{$('vlog').textContent=flyx.log();}catch(e){}
     if(connPendingSince&&Date.now()-connPendingSince>60000){$('stat').textContent='连接超时：内核未启动或 TUN 初始化失败';connPendingSince=0;}}
 },1000);
 renderSubs(); loadNodes();

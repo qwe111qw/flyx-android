@@ -158,6 +158,9 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String log() { return FlyxVpnService.logBuf.toString(); }
+
+        @JavascriptInterface
         public String status() {
             if (FlyxVpnService.connected) return "1";
             String e = FlyxVpnService.lastError;
