@@ -73,20 +73,16 @@ public class FlyxVpnService extends VpnService {
                         .addRoute("0.0.0.0", 0)
                         .setMtu(9000);
                     try { b.addDisallowedApplication(getPackageName()); } catch (Exception e) {}
-                    if (android.os.Build.VERSION.SDK_INT >= 29) {
-                        android.net.ProxyInfo proxy = android.net.ProxyInfo.buildDirectProxy("127.0.0.1", 7899);
-                        b.setHttpProxy(proxy);
-                    } else {
-                        log("Android <10: setHttpProxy 不可用");
-                    }
+                    // TUN 模式，不设置 HTTP 代理
                     tun = b.establish();
                     log("establish done, tun=" + (tun != null));
                     logFile(FlyxVpnService.this, "establish done, tun=" + (tun != null));
                     if (tun == null) { lastError = "VpnService.establish() 返回 null（VPN 权限被拒绝？）"; return; }
-                    log("calling Core.start (local mixed proxy, no tun) configLen=" + config.length());
-                    logFile(FlyxVpnService.this, "calling Core.start (local mixed proxy, no tun)");
-                    Core.start(config, node, -1, getFilesDir().getAbsolutePath() + "/mihomo");
-                    log("Core.start returned, local mixed proxy on 127.0.0.1:7899");
+                    int fd = tun.getFd();
+                    log("calling Core.start (tun fd=" + fd + ") configLen=" + config.length());
+                    logFile(FlyxVpnService.this, "calling Core.start tun fd=" + fd + " len=" + config.length());
+                    Core.start(config, node, fd, getFilesDir().getAbsolutePath() + "/mihomo");
+                    log("Core.start returned (tun mode)");
                     logFile(FlyxVpnService.this, "Core.start returned");
                     coreStarted = true;
                     connected = true;
