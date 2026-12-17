@@ -11,6 +11,9 @@ import android.webkit.WebViewClient;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.Socket;
 import java.net.URL;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -123,6 +126,35 @@ public class MainActivity extends Activity {
             FlyxVpnService.stopNow();
             stopService(new Intent(MainActivity.this, FlyxVpnService.class));
             return "OK";
+        }
+
+        @JavascriptInterface
+        public String exitIp() {
+            HttpURLConnection conn = null;
+            try {
+                java.net.Proxy p = new java.net.Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", 7899));
+                conn = (HttpURLConnection) new URL("https://api-ipv4.ip.sb/ip").openConnection(p);
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(8000);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                String line = br.readLine();
+                br.close();
+                return line != null ? line.trim() : "ERR:空响应";
+            } catch (Exception e) {
+                return "ERR:" + e.getMessage();
+            } finally { if (conn != null) conn.disconnect(); }
+        }
+
+        @JavascriptInterface
+        public String ping(String host, int port) {
+            long t = System.currentTimeMillis();
+            try (Socket s = new Socket()) {
+                s.connect(new InetSocketAddress(host, port), 3000);
+                return "" + (System.currentTimeMillis() - t);
+            } catch (Exception e) {
+                return "-1";
+            }
         }
 
         @JavascriptInterface
