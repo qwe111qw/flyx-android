@@ -25,18 +25,57 @@ public class FlyxVpnService extends VpnService {
             out.close();
         } catch (Exception ignored) {}
     }
+    private static final String CHANNEL_ID = "flyx_vpn";
+    private static final int NOTIFY_ID = 0x4658;
     private static FlyxVpnService instance;
     private ParcelFileDescriptor tun;
     private boolean coreStarted = false;
 
     @Override public void onCreate() { super.onCreate(); instance = this; }
 
-    public static void stopNow() {
-        FlyxVpnService svc = instance;
-        if (svc != null) svc.shutdown();
+    private android.app.Notification buildNotification(String text) {
+        Intent open = new Intent(this, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, 0, open,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        return new android.app.Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setContentTitle("FlyxAgg VPN")
+                .setContentText(text)
+                .setContentIntent(pi)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .build();
     }
 
-    private void shutdown() {
+    private void ensureChannel() {
+        android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
+            android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                    CHANNEL_ID, "VPN 状态", android.app.NotificationManager.IMPORTANCE_LOW);
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+        }
+    }
+
+    // 前台服务防止切到浏览器后系统回收 VPN 进程（否则流量会直接回落到底层网络）
+    private void startForegroundSafe(String text) {
+        try {
+            ensureChannel();
+            startForeground(NOTIFY_ID, buildNotification(text));
+        } catch (Throwable e) {
+            log("startForeground failed: " + e);
+        }
+    }
+
+    private void notifyStatus(String text) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(NOTIFY_ID, buildNotification(text));
+        } catch (Throwable ignored) {}
+    }
+
+    private void teardownCore() {
         connected = false;
         if (coreStarted) {
             coreStarted = false;
@@ -44,6 +83,15 @@ public class FlyxVpnService extends VpnService {
         }
         try { if (tun != null) tun.close(); } catch (Exception ignored) {}
         tun = null;
+    }
+
+    public static void stopNow() {
+        FlyxVpnService svc = instance;
+        if (svc != null) svc.shutdown();
+    }
+
+    private void shutdown() {
+        teardownCore();
         log("vpn shutdown");
         try {
             java.io.File f = new java.io.File(getFilesDir(), "vpn.log");
@@ -51,15 +99,17 @@ public class FlyxVpnService extends VpnService {
             out.write((System.currentTimeMillis() % 100000 + " vpn shutdown\n").getBytes("UTF-8"));
             out.close();
         } catch (Exception ignored) {}
+        try { stopForeground(STOP_FOREGROUND_REMOVE); } catch (Throwable ignored) {}
         stopSelf();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         lastError = "";
-        if (connected) shutdown();
+        if (connected) teardownCore();
         final String config = intent != null ? intent.getStringExtra("config") : null;
         final String node = intent != null ? intent.getStringExtra("node") : "";
         if (config == null || config.isEmpty() || node == null || node.isEmpty()) return START_NOT_STICKY;
+        startForegroundSafe("正在连接…");
         // 建立 TUN 与启动内核可能耗时（加载 GeoIP 等），放到后台线程避免阻塞主线程
         new Thread(new Runnable() {
             @Override public void run() {
@@ -72,15 +122,20 @@ public class FlyxVpnService extends VpnService {
                         .addAddress("fd00::2", 128)
                         .addRoute("0.0.0.0", 0)
                         .addRoute("::", 0)
-                        .addDnsServer("10.0.0.2")
-                        .addDnsServer("fd00::2")
+                        .addDnsServer("10.0.0.3")
+                        .addDnsServer("fd00::3")
                         .setMtu(9000);
                     // 本应用自身（mihomo + tun2socks）的套接字不走 VPN，避免回环
                     try { b.addDisallowedApplication(getPackageName()); } catch (Exception e) {}
                     tun = b.establish();
                     log("establish done, tun=" + (tun != null));
                     logFile(FlyxVpnService.this, "establish done, tun=" + (tun != null));
-                    if (tun == null) { lastError = "VpnService.establish() 返回 null（VPN 权限被拒绝？）"; return; }
+                    if (tun == null) {
+                        lastError = "VpnService.establish() 返回 null（VPN 权限被拒绝？）";
+                        try { stopForeground(STOP_FOREGROUND_REMOVE); } catch (Throwable ignored) {}
+                        stopSelf();
+                        return;
+                    }
                     // TUN fd 所有权移交给 Go 的 tun2socks 层，由 Go 在关闭时 close(fd)
                     int tunFd = tun.detachFd();
                     tun = null;
@@ -91,14 +146,14 @@ public class FlyxVpnService extends VpnService {
                     logFile(FlyxVpnService.this, "Core.start returned (tun2socks)");
                     coreStarted = true;
                     connected = true;
+                    notifyStatus("已连接 · " + node);
                 } catch (Throwable e) {
                     connected = false;
                     lastError = e.toString();
                     log("Core.start failed: " + e);
                     logFile(FlyxVpnService.this, "Core.start failed: " + e);
                     android.util.Log.e("FlyxAgg", "vpn start failed", e);
-                    try { Core.stop(); } catch (Throwable ignored) {}
-                    try { if (tun != null) tun.close(); } catch (Throwable ignored) {}
+                    teardownCore();
                     stopSelf();
                 }
             }
@@ -106,10 +161,13 @@ public class FlyxVpnService extends VpnService {
         return START_STICKY;
     }
 
+    @Override public void onRevoke() {
+        shutdown();
+    }
+
     @Override public void onDestroy() {
-        connected = false;
-        if (coreStarted) { coreStarted = false; try { Core.stop(); } catch (Exception ignored) {} }
-        try { if (tun != null) tun.close(); } catch (Exception ignored) {}
+        teardownCore();
+        try { stopForeground(STOP_FOREGROUND_REMOVE); } catch (Throwable ignored) {}
         if (instance == this) instance = null;
         super.onDestroy();
     }
