@@ -113,7 +113,7 @@ func transform(yaml string, node string, fd int) string {
 		b.WriteString("rules:\n  - " + strconv.Quote("MATCH,"+strings.TrimSpace(node)) + "\n")
 	}
 	if fd >= 0 {
-		fmt.Fprintf(&b, "tun:\n  enable: true\n  stack: system\n  auto-route: false\n  auto-detect-interface: false\n  strict-route: false\n  inet4-address:\n    - 10.0.0.2/32\n  mtu: 9000\n  file-descriptor: %d\n  dns-hijack:\n    - any:53\n", fd)
+		fmt.Fprintf(&b, "tun:\n  enable: true\n  stack: gvisor\n  auto-route: false\n  auto-detect-interface: false\n  strict-route: false\n  inet4-address:\n    - 10.0.0.2/32\n  mtu: 9000\n  file-descriptor: %d\n  dns-hijack:\n    - any:53\n", fd)
 	}
 	b.WriteString("dns:\n  enable: true\n  ipv6: false\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  default-nameserver:\n    - 223.5.5.5\n    - 119.29.29.29\n  nameserver:\n    - 223.5.5.5\n    - 119.29.29.29\n")
 	b.WriteString(strings.Join(out, "\n"))
