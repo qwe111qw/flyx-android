@@ -42,6 +42,44 @@ public class MainActivity extends Activity {
 
     class Bridge {
         final Map<String, String> testResults = new HashMap<>();
+        volatile String traceOutput = "";
+
+        @JavascriptInterface
+        public void beginTrace(final String host) {
+            traceOutput = "running";
+            new Thread(() -> {
+                StringBuilder sb = new StringBuilder();
+                String target = host == null ? "" : host.trim();
+                if (target.isEmpty()) { traceOutput = "缺少目标地址"; return; }
+                for (int ttl = 1; ttl <= 16; ttl++) {
+                    try {
+                        Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/ping", "-c", "1", "-t", String.valueOf(ttl), "-w", "2", target});
+                        BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), "UTF-8"));
+                        String line; StringBuilder hop = new StringBuilder(); boolean reached = false;
+                        while ((line = br.readLine()) != null) {
+                            String l = line.trim();
+                            if (l.toLowerCase().contains("from") || l.contains("time=") || l.contains("time<")) {
+                                hop.append(l.replaceAll("\s+", " ")).append(" ");
+                                if (l.contains("bytes from") && !l.contains("Time to live exceeded")) reached = true;
+                            }
+                        }
+                        br.close();
+                        p.waitFor();
+                        sb.append(ttl).append("  ");
+                        sb.append(hop.length() > 0 ? hop.toString().trim() : "* 请求超时");
+                        sb.append("\n");
+                        traceOutput = sb.toString();
+                        if (reached) break;
+                    } catch (Exception e) {
+                        sb.append(ttl).append("  * ").append(e.getMessage()).append("\n");
+                        traceOutput = sb.toString();
+                    }
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public String traceResult() { return traceOutput; }
 
         @JavascriptInterface
         public void beginTest(final String name, final String host, final int port, final String type) {
