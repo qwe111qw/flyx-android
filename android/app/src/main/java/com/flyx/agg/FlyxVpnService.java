@@ -69,20 +69,26 @@ public class FlyxVpnService extends VpnService {
                     Builder b = new Builder()
                         .setSession("FlyxAgg")
                         .addAddress("10.0.0.2", 32)
+                        .addAddress("fd00::2", 128)
+                        .addRoute("0.0.0.0", 0)
+                        .addRoute("::", 0)
+                        .addDnsServer("10.0.0.2")
+                        .addDnsServer("fd00::2")
                         .setMtu(9000);
+                    // 本应用自身（mihomo + tun2socks）的套接字不走 VPN，避免回环
                     try { b.addDisallowedApplication(getPackageName()); } catch (Exception e) {}
-                    if (android.os.Build.VERSION.SDK_INT >= 29) {
-                        b.setHttpProxy(android.net.ProxyInfo.buildDirectProxy("127.0.0.1", 7899));
-                    }
                     tun = b.establish();
                     log("establish done, tun=" + (tun != null));
                     logFile(FlyxVpnService.this, "establish done, tun=" + (tun != null));
                     if (tun == null) { lastError = "VpnService.establish() 返回 null（VPN 权限被拒绝？）"; return; }
-                    log("calling Core.start (mixed proxy, no tun) configLen=" + config.length());
-                    logFile(FlyxVpnService.this, "calling Core.start mixed proxy");
-                    Core.start(config, node, -1, getFilesDir().getAbsolutePath() + "/mihomo");
-                    log("Core.start returned (mixed proxy)");
-                    logFile(FlyxVpnService.this, "Core.start returned");
+                    // TUN fd 所有权移交给 Go 的 tun2socks 层，由 Go 在关闭时 close(fd)
+                    int tunFd = tun.detachFd();
+                    tun = null;
+                    log("calling Core.start (tun2socks fd=" + tunFd + ") configLen=" + config.length());
+                    logFile(FlyxVpnService.this, "calling Core.start tun2socks fd=" + tunFd);
+                    Core.start(config, node, tunFd, getFilesDir().getAbsolutePath() + "/mihomo");
+                    log("Core.start returned (tun2socks)");
+                    logFile(FlyxVpnService.this, "Core.start returned (tun2socks)");
                     coreStarted = true;
                     connected = true;
                 } catch (Throwable e) {
