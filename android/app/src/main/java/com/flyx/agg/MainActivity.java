@@ -161,6 +161,8 @@ public class MainActivity extends Activity {
                 br2.close();
                 JSONObject env2 = new JSONObject(sb2.toString());
                 JSONObject data2 = env2.getJSONObject("data");
+                JSONArray groupsIn = data2.optJSONArray("groups");
+                prefs.edit().putString("aggGroups", groupsIn == null ? "[]" : groupsIn.toString()).apply();
                 JSONArray subsIn = data2.optJSONArray("subscriptions");
                 JSONArray out = new JSONArray();
                 if (subsIn != null) {
@@ -247,7 +249,29 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String setNode(String name) { prefs.edit().putString("node", name).apply(); return name; }
+        public void setAggregate(boolean enabled) {
+            prefs.edit().putBoolean("aggEnabled", enabled).apply();
+        }
+
+        @JavascriptInterface
+        public boolean aggregateEnabled() {
+            return prefs.getBoolean("aggEnabled", false);
+        }
+
+        @JavascriptInterface
+        public String aggregateGroups() {
+            return prefs.getString("aggGroups", "[]");
+        }
+
+        @JavascriptInterface
+        public String setNode(String name) {
+            String old = prefs.getString("node", "");
+            prefs.edit().putString("node", name).apply();
+            if (FlyxVpnService.connected && !name.equals(old)) {
+                startVpn();
+            }
+            return name;
+        }
 
         @JavascriptInterface
         public String node() { return prefs.getString("node", ""); }

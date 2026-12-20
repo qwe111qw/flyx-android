@@ -4,6 +4,9 @@ import android.content.Intent;
 import android.net.VpnService;
 import android.os.ParcelFileDescriptor;
 import core.Core;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.List;
 
 public class FlyxVpnService extends VpnService {
     public static volatile boolean connected = false;
@@ -29,6 +32,7 @@ public class FlyxVpnService extends VpnService {
     private static final int NOTIFY_ID = 0x4658;
     private static FlyxVpnService instance;
     private ParcelFileDescriptor tun;
+    private AggClient aggClient;
     private boolean coreStarted = false;
 
     @Override public void onCreate() { super.onCreate(); instance = this; }
@@ -77,6 +81,10 @@ public class FlyxVpnService extends VpnService {
 
     private void teardownCore() {
         connected = false;
+        if (aggClient != null) {
+            try { aggClient.stop(); } catch (Exception ignored) {}
+            aggClient = null;
+        }
         if (coreStarted) {
             coreStarted = false;
             try { Core.stop(); } catch (Exception ignored) {}
@@ -108,14 +116,41 @@ public class FlyxVpnService extends VpnService {
         if (connected) teardownCore();
         final String config = intent != null ? intent.getStringExtra("config") : null;
         final String node = intent != null ? intent.getStringExtra("node") : "";
+        final boolean aggOn = getSharedPreferences("flyx", MODE_PRIVATE).getBoolean("aggEnabled", false);
         if (config == null || config.isEmpty() || node == null || node.isEmpty()) return START_NOT_STICKY;
         startForegroundSafe("正在连接…");
         // 建立 TUN 与启动内核可能耗时（加载 GeoIP 等），放到后台线程避免阻塞主线程
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    log("starting vpn, node=" + node);
-                    logFile(FlyxVpnService.this, "starting vpn, node=" + node);
+                    String useConfig = config;
+                    String useNode = node;
+                    if (aggOn) {
+                        String groupsStr = getSharedPreferences("flyx", MODE_PRIVATE).getString("aggGroups", "[]");
+                        JSONArray groups = new JSONArray(groupsStr);
+                        if (groups.length() > 0) {
+                            JSONObject group = groups.optJSONObject(0);
+                            if (group != null) {
+                                List<String> entries = AggConfig.entries(group);
+                                if (!entries.isEmpty()) {
+                                    aggClient = new AggClient(entries.toArray(new String[0]), group.optString("token", ""));
+                                    int aggPort = aggClient.start();
+                                    AggConfig.Result built = AggConfig.build(useConfig, group, aggPort);
+                                    if (built != null) {
+                                        useConfig = built.config;
+                                        useNode = built.node;
+                                        log("FLYXAGG aggregate config node=" + useNode + " localPort=" + aggPort + " entries=" + entries.size());
+                                    } else {
+                                        aggClient.stop(); aggClient = null;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    final String finalConfig = useConfig;
+                    final String finalNode = useNode;
+                    log("starting vpn, node=" + finalNode);
+                    logFile(FlyxVpnService.this, "starting vpn, node=" + finalNode);
                     Builder b = new Builder()
                         .setSession("FlyxAgg")
                         .addAddress("10.0.0.2", 32)
@@ -139,14 +174,14 @@ public class FlyxVpnService extends VpnService {
                     // TUN fd 所有权移交给 Go 的 tun2socks 层，由 Go 在关闭时 close(fd)
                     int tunFd = tun.detachFd();
                     tun = null;
-                    log("calling Core.start (tun2socks fd=" + tunFd + ") configLen=" + config.length());
+                    log("calling Core.start (tun2socks fd=" + tunFd + ") configLen=" + finalConfig.length());
                     logFile(FlyxVpnService.this, "calling Core.start tun2socks fd=" + tunFd);
-                    Core.start(config, node, tunFd, getFilesDir().getAbsolutePath() + "/mihomo");
+                    Core.start(finalConfig, finalNode, tunFd, getFilesDir().getAbsolutePath() + "/mihomo");
                     log("Core.start returned (tun2socks)");
                     logFile(FlyxVpnService.this, "Core.start returned (tun2socks)");
                     coreStarted = true;
                     connected = true;
-                    notifyStatus("已连接 · " + node);
+                    notifyStatus("已连接 · " + finalNode);
                 } catch (Throwable e) {
                     connected = false;
                     lastError = e.toString();
