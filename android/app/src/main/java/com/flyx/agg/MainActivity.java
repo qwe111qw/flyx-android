@@ -120,6 +120,34 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String planInfo() {
+            HttpURLConnection conn = null;
+            try {
+                String b = prefs.getString("panelBase", "");
+                String token = prefs.getString("panelToken", "");
+                if (b.isEmpty() || token.isEmpty()) return "[]";
+                conn = (HttpURLConnection) new URL(b + "/api/v1/user/subscriptions").openConnection();
+                conn.setRequestMethod("POST");
+                conn.setDoOutput(true);
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(10000);
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("Authorization", token);
+                conn.getOutputStream().write("{}".getBytes("UTF-8"));
+                if (conn.getResponseCode() != 200) return "[]";
+                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder(); String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                JSONObject env = new JSONObject(sb.toString());
+                JSONArray data = env.optJSONArray("data");
+                return data == null ? "[]" : data.toString();
+            } catch (Exception e) {
+                return "[]";
+            } finally { if (conn != null) conn.disconnect(); }
+        }
+
+        @JavascriptInterface
         public String panelLogin(String base, String user, String pass) {
             HttpURLConnection conn = null;
             try {
@@ -145,6 +173,7 @@ public class MainActivity extends Activity {
                 JSONObject env = new JSONObject(sb.toString());
                 String token = env.getJSONObject("data").optString("token", "");
                 if (token.isEmpty()) return "ERR:" + env.optString("msg", "登录失败");
+                prefs.edit().putString("panelBase", b).putString("panelToken", token).apply();
 
                 HttpURLConnection c2 = (HttpURLConnection) new URL(b + "/api/v1/user/aggregate").openConnection();
                 c2.setRequestMethod("POST");
@@ -162,7 +191,9 @@ public class MainActivity extends Activity {
                 JSONObject env2 = new JSONObject(sb2.toString());
                 JSONObject data2 = env2.getJSONObject("data");
                 JSONArray groupsIn = data2.optJSONArray("groups");
-                prefs.edit().putString("aggGroups", groupsIn == null ? "[]" : groupsIn.toString()).apply();
+                JSONArray fxpIn = data2.optJSONArray("fxpNodes");
+                prefs.edit().putString("aggGroups", groupsIn == null ? "[]" : groupsIn.toString())
+                        .putString("fxpNodes", fxpIn == null ? "[]" : fxpIn.toString()).apply();
                 JSONArray subsIn = data2.optJSONArray("subscriptions");
                 JSONArray out = new JSONArray();
                 if (subsIn != null) {
@@ -170,7 +201,9 @@ public class MainActivity extends Activity {
                         JSONObject s = subsIn.getJSONObject(i);
                         JSONObject o = new JSONObject();
                         o.put("name", s.optString("name", "订阅" + (i+1)));
-                        o.put("url", b + s.optString("path", ""));
+                        String path = s.optString("path", "");
+                        if (path.contains("/open_api/sub/")) path = path + (path.contains("?") ? "&" : "?") + "format=clash";
+                        o.put("url", b + path);
                         out.put(o);
                     }
                 }
@@ -198,7 +231,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String importSub(String url) {
             try {
-                String cfg = httpGet(url.trim());
+                String target = url.trim();
+                if (target.contains("/open_api/sub/") && !target.contains("format=")) {
+                    target = target + (target.contains("?") ? "&" : "?") + "format=clash";
+                }
+                String cfg = httpGet(target);
                 if (!cfg.contains("proxies:")) return "ERR:订阅不是 Clash 配置";
                 prefs.edit().putString("config", cfg).putString("url", url.trim()).apply();
                 return Core.parseNodes(cfg);
@@ -249,6 +286,12 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String fxpNodes() { return prefs.getString("fxpNodes", "[]"); }
+
+        @JavascriptInterface
+        public String setFxpNode(String json) { prefs.edit().putString("fxpSelected", json == null ? "" : json).apply(); return "OK"; }
+
+        @JavascriptInterface
         public void setAggregate(boolean enabled) {
             prefs.edit().putBoolean("aggEnabled", enabled).apply();
         }
@@ -283,7 +326,8 @@ public class MainActivity extends Activity {
                 f.delete();
                 FlyxVpnService.logBuf.setLength(0);
             } catch (Exception ignored) {}
-            if (prefs.getString("config", "").isEmpty()) return "ERR:请先导入订阅";
+            String fxp = prefs.getString("fxpSelected", "");
+            if (prefs.getString("config", "").isEmpty() && fxp.isEmpty()) return "ERR:请先导入订阅或选择自研节点";
             String node = prefs.getString("node", "");
             if (node.isEmpty()) return "ERR:请先选择节点";
             Intent i = VpnService.prepare(MainActivity.this);
@@ -407,6 +451,7 @@ public class MainActivity extends Activity {
         Intent svc = new Intent(this, FlyxVpnService.class);
         svc.putExtra("config", prefs.getString("config", ""));
         svc.putExtra("node", prefs.getString("node", ""));
+        svc.putExtra("fxp", prefs.getString("fxpSelected", ""));
         startService(svc);
     }
 }

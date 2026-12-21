@@ -34,6 +34,7 @@ public class FlyxVpnService extends VpnService {
     private ParcelFileDescriptor tun;
     private AggClient aggClient;
     private boolean coreStarted = false;
+    private boolean fxpStarted = false;
 
     @Override public void onCreate() { super.onCreate(); instance = this; }
 
@@ -89,6 +90,10 @@ public class FlyxVpnService extends VpnService {
             coreStarted = false;
             try { Core.stop(); } catch (Exception ignored) {}
         }
+        if (fxpStarted) {
+            fxpStarted = false;
+            try { FxpNative.stop(); } catch (Throwable ignored) {}
+        }
         try { if (tun != null) tun.close(); } catch (Exception ignored) {}
         tun = null;
     }
@@ -111,11 +116,33 @@ public class FlyxVpnService extends VpnService {
         stopSelf();
     }
 
+    private static String fxpConfig() {
+        return "mixed-port: 7899\n" +
+                "allow-lan: false\n" +
+                "mode: rule\n" +
+                "log-level: warning\n" +
+                "external-controller: 127.0.0.1:9090\n" +
+                "proxies:\n" +
+                "  - name: FLYX_FXP\n" +
+                "    type: socks5\n" +
+                "    server: 127.0.0.1\n" +
+                "    port: 11080\n" +
+                "    udp: true\n" +
+                "proxy-groups:\n" +
+                "  - name: PROXY\n" +
+                "    type: select\n" +
+                "    proxies:\n" +
+                "      - FLYX_FXP\n" +
+                "rules:\n" +
+                "  - MATCH,PROXY\n";
+    }
+
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         lastError = "";
         if (connected) teardownCore();
         final String config = intent != null ? intent.getStringExtra("config") : null;
         final String node = intent != null ? intent.getStringExtra("node") : "";
+        final String fxp = intent != null ? intent.getStringExtra("fxp") : "";
         final boolean aggOn = getSharedPreferences("flyx", MODE_PRIVATE).getBoolean("aggEnabled", false);
         if (config == null || config.isEmpty() || node == null || node.isEmpty()) return START_NOT_STICKY;
         startForegroundSafe("正在连接…");
@@ -125,7 +152,25 @@ public class FlyxVpnService extends VpnService {
                 try {
                     String useConfig = config;
                     String useNode = node;
-                    if (aggOn) {
+                    boolean isFxp = fxp != null && !fxp.isEmpty();
+                    if (isFxp) {
+                        JSONObject f = new JSONObject(fxp);
+                        String fproto = f.optString("protocol", "fxp");
+                        String fserver = f.optString("server", "");
+                        int fport = f.optInt("port", 0);
+                        String fpsk = f.optString("psk", "");
+                        String fsec = f.optString("security", "none");
+                        String fsni = f.optString("sni", "");
+                        if (fserver.isEmpty() || fport <= 0 || fpsk.isEmpty()) {
+                            throw new Exception("FXP 节点配置缺少服务器/端口/PSK");
+                        }
+                        int rc = FxpNative.start(11080, fproto, fserver + ":" + fport, fpsk, fsec, fsni);
+                        if (rc != 0) throw new Exception("FXP 桥启动失败");
+                        fxpStarted = true;
+                        useConfig = fxpConfig();
+                        useNode = "FLYX_FXP";
+                        log("FXP bridge started protocol=" + fproto + " server=" + fserver + ":" + fport);
+                    } else if (aggOn) {
                         String groupsStr = getSharedPreferences("flyx", MODE_PRIVATE).getString("aggGroups", "[]");
                         JSONArray groups = new JSONArray(groupsStr);
                         if (groups.length() > 0) {
